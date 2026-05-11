@@ -31,6 +31,25 @@ public class CatalogService : ICatalogService
         }).ToList();
     }
 
+    public async Task<ProductResponse> GetProductAsync(int companyId, int productId)
+    {
+        var product = await _uow.Products.GetByIdAsync(productId);
+        if (product == null || product.CompanyId != companyId)
+            throw new InventoryException("Producto no encontrado");
+
+        return new ProductResponse
+        {
+            Id = product.Id,
+            Sku = product.Sku ?? product.Code,
+            Name = product.Name,
+            CategoryName = product.Category?.Name ?? "Sin Categoría",
+            Price = product.Price,
+            Cost = product.Cost,
+            IsOutOfStock = product.IsOutOfStock,
+            Active = product.Active
+        };
+    }
+
     public async Task<ProductResponse> CreateProductAsync(int companyId, CreateProductRequest request)
     {
         var product = new Product

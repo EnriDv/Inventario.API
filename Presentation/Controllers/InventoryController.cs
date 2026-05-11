@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Inventario.API.Presentation.Controllers;
 
 [ApiController]
-[Route("api/company/{companyId}/inventory")]
+[Route("api/v1/inventory")]
 public class InventoryController : ControllerBase
 {
     private readonly IInventoryService _inventory;
@@ -15,32 +15,45 @@ public class InventoryController : ControllerBase
         _inventory = inventory;
     }
 
-    [HttpGet("dashboard")]
-    public async Task<IActionResult> GetDashboard(int companyId) => Ok(await _inventory.GetDashboardAsync(companyId));
-
-    [HttpGet("stock/warehouse/{warehouseId}")]
-    public async Task<IActionResult> GetStockByWarehouse(int companyId, int warehouseId) => Ok(await _inventory.GetStockByWarehouseAsync(companyId, warehouseId));
-
-    [HttpGet("stock/product/{productId}")]
-    public async Task<IActionResult> GetStockByProduct(int companyId, int productId) => Ok(await _inventory.GetStockByProductAsync(companyId, productId));
-
-    [HttpPost("adjustments")]
-    public async Task<IActionResult> AdjustStock(int companyId, [FromBody] AdjustStockRequest request)
+    private int GetCompanyIdFromHeader()
     {
-        await _inventory.AdjustStockAsync(companyId, request);
-        return Ok(new { message = "Stock ajustado exitosamente" });
+        var header = Request.Headers["X-Company-Id"].ToString();
+        return int.TryParse(header, out var companyId) ? companyId : throw new InvalidOperationException("X-Company-Id header is required");
     }
 
-    [HttpPost("documents")]
-    public async Task<IActionResult> CreateDocument(int companyId, [FromBody] CreateOperationDocumentRequest request) => Ok(await _inventory.CreateDocumentDraftAsync(companyId, request));
+    [HttpGet("dashboard")]
+    public async Task<IActionResult> GetDashboard() => Ok(await _inventory.GetDashboardAsync(GetCompanyIdFromHeader()));
+
+    [HttpGet("products")]
+    public async Task<IActionResult> GetProducts() => Ok(await _inventory.GetProductsAsync(GetCompanyIdFromHeader()));
+
+    [HttpGet("products/{productId}/stock")]
+    public async Task<IActionResult> GetStockByProduct(int productId) => Ok(await _inventory.GetStockByProductAsync(GetCompanyIdFromHeader(), productId));
+
+    [HttpGet("warehouses/{warehouseId}/stock")]
+    public async Task<IActionResult> GetStockByWarehouse(int warehouseId) => Ok(await _inventory.GetStockByWarehouseAsync(GetCompanyIdFromHeader(), warehouseId));
+
+    [HttpGet("products/{productId}/movements")]
+    public async Task<IActionResult> GetProductMovements(int productId) => Ok(await _inventory.GetProductMovementsAsync(GetCompanyIdFromHeader(), productId));
+
+    [HttpPost("products/{productId}/stock-adjustments")]
+    public async Task<IActionResult> AdjustStock(int productId, [FromBody] AdjustStockRequest request)
+    {
+        request.ProductId = productId;
+        await _inventory.AdjustStockAsync(GetCompanyIdFromHeader(), request);
+        return CreatedAtAction(nameof(GetStockByProduct), new { productId });
+    }
 
     [HttpGet("documents")]
-    public async Task<IActionResult> GetDocuments(int companyId) => Ok(await _inventory.GetDocumentsAsync(companyId));
+    public async Task<IActionResult> GetDocuments() => Ok(await _inventory.GetDocumentsAsync(GetCompanyIdFromHeader()));
+
+    [HttpGet("documents/{documentId}")]
+    public async Task<IActionResult> GetDocument(int documentId) => Ok(await _inventory.GetDocumentAsync(GetCompanyIdFromHeader(), documentId));
 
     [HttpPost("documents/{documentId}/confirm")]
-    public async Task<IActionResult> ConfirmDocument(int companyId, int documentId)
+    public async Task<IActionResult> ConfirmDocument(int documentId)
     {
-        await _inventory.ConfirmDocumentAsync(companyId, documentId);
+        await _inventory.ConfirmDocumentAsync(GetCompanyIdFromHeader(), documentId);
         return Ok(new { message = "Documento confirmado exitosamente" });
     }
 }

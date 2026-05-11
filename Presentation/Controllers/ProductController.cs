@@ -4,8 +4,13 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Inventario.API.Presentation.Controllers;
 
+/// <summary>
+/// Endpoint INTERNO de administración. NO es parte del contrato público.
+/// Usar preferentemente /api/v1/inventory/products del InventoryController.
+/// </summary>
 [ApiController]
 [Route("api/[controller]")]
+[ApiExplorerSettings(IgnoreApi = true)]
 public class ProductController : ControllerBase
 {
     private readonly ICatalogService _catalog;
@@ -18,6 +23,10 @@ public class ProductController : ControllerBase
     [HttpGet("company/{companyId}")]
     public async Task<IActionResult> GetProducts(int companyId) => 
         Ok(await _catalog.GetProductsAsync(companyId));
+
+    [HttpGet("company/{companyId}/{productId}")]
+    public async Task<IActionResult> GetProduct(int companyId, int productId) =>
+        Ok(await _catalog.GetProductAsync(companyId, productId));
 
     [HttpPost("company/{companyId}")]
     public async Task<IActionResult> CreateProduct(int companyId, [FromBody] CreateProductRequest request) => 

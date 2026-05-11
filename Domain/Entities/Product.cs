@@ -15,6 +15,7 @@ public class Product
     public bool TrackStock { get; set; } = true;
     public bool IsOutOfStock { get; set; } = false;
     public bool Active { get; set; } = true;
+    public string? StationCode { get; set; }
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 

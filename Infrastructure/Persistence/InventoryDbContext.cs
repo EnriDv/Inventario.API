@@ -130,6 +130,7 @@ public class InventoryDbContext : DbContext
             entity.Property(e => e.TrackStock).HasColumnName("track_stock");
             entity.Property(e => e.IsOutOfStock).HasColumnName("is_out_of_stock");
             entity.Property(e => e.Active).HasColumnName("active");
+            entity.Property(e => e.StationCode).HasColumnName("station_code");
             entity.Property(e => e.CreatedAt).HasColumnName("created_at");
             entity.Property(e => e.UpdatedAt).HasColumnName("updated_at");
         });

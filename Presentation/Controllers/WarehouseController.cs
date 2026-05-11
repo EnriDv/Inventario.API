@@ -4,8 +4,12 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Inventario.API.Presentation.Controllers;
 
+/// <summary>
+/// Endpoint INTERNO de administración. NO es parte del contrato público.
+/// </summary>
 [ApiController]
-[Route("api/[controller]")] // Resultado: api/Warehouse
+[Route("api/[controller]")]
+[ApiExplorerSettings(IgnoreApi = true)]
 public class WarehouseController : ControllerBase
 {
     private readonly ICatalogService _catalog;

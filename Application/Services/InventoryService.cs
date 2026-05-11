@@ -1,4 +1,5 @@
 using Inventario.API.Application.DTOs;
+using Inventario.API.Application.DTOs.Responses;
 using Inventario.API.Application.Interfaces;
 using Inventario.API.Domain.Entities;
 using Inventario.API.Domain.Exceptions;
@@ -177,6 +178,61 @@ public class InventoryService : IInventoryService
             CreatedAt = d.CreatedAt,
             ConfirmedAt = d.ConfirmedAt,
             TotalItems = d.Items.Count
+        }).ToList();
+    }
+
+    public async Task<OperationDocumentResponse> GetDocumentAsync(int companyId, int documentId)
+    {
+        var docs = await _uow.OperationDocuments.GetAllAsync(d => d.Id == documentId && d.CompanyId == companyId, "Items");
+        var doc = docs.FirstOrDefault();
+        
+        if (doc == null) throw new InventoryException("Documento no encontrado");
+
+        return new OperationDocumentResponse
+        {
+            Id = doc.Id,
+            DocumentNumber = doc.DocumentNumber,
+            OperationType = doc.OperationType,
+            Status = doc.Status,
+            CreatedAt = doc.CreatedAt,
+            ConfirmedAt = doc.ConfirmedAt,
+            TotalItems = doc.Items.Count
+        };
+    }
+
+    public async Task<List<ProductResponseDto>> GetProductsAsync(int companyId)
+    {
+        var products = await _uow.Products.GetAllAsync(p => p.CompanyId == companyId);
+        return products.Select(p => new ProductResponseDto
+        {
+            Id = p.Id,
+            Sku = p.Sku,
+            Name = p.Name,
+            Description = p.Description,
+            CategoryId = p.CategoryId,
+            UnitMeasureId = p.UnitMeasureId,
+            Price = p.Cost,
+            IsActive = p.Active,
+            IsOutOfStock = false, // TODO: Calculate from stock
+            StationCode = null,
+            CreatedAt = p.CreatedAt
+        }).ToList();
+    }
+
+    public async Task<List<MovementResponseDto>> GetProductMovementsAsync(int companyId, int productId)
+    {
+        var movements = await _uow.Movements.GetAllAsync(m => m.CompanyId == companyId && m.ProductId == productId);
+        return movements.OrderByDescending(m => m.CreatedAt).Select(m => new MovementResponseDto
+        {
+            Id = m.Id,
+            ProductSku = m.Product.Sku,
+            MovementType = m.MovementTypeId == 1 ? "IN" : "OUT",
+            Quantity = m.Quantity,
+            BalanceBefore = m.BalanceBefore,
+            BalanceAfter = m.BalanceAfter,
+            Reference = m.Reference,
+            Notes = m.Notes,
+            CreatedAt = m.CreatedAt
         }).ToList();
     }
 }
