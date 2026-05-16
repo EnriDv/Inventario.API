@@ -4,52 +4,81 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace Inventario.API.Presentation.Controllers;
 
+/// <summary>
+/// InventoryCatalogContract — Parte del contrato público v1
+/// Incluye: categorías, unidades de medida, bodegas, dashboard, sellable-products
+/// Base: /api/inventory/companies/{companyCen}
+/// </summary>
 [ApiController]
-[Route("api/[controller]")]
+[Route("api/inventory/companies/{companyCen}")]
 public class CatalogController : ControllerBase
 {
     private readonly ICatalogService _catalog;
+    private readonly IInventoryService _inventory;
 
-    public CatalogController(ICatalogService catalog)
+    public CatalogController(ICatalogService catalog, IInventoryService inventory)
     {
         _catalog = catalog;
+        _inventory = inventory;
     }
 
-    [HttpGet("company/{companyId}/products")]
-    public async Task<IActionResult> GetProducts(int companyId) => 
-        Ok(await _catalog.GetProductsAsync(companyId));
+    // ── DASHBOARD ────────────────────────────────
+    [HttpGet("dashboard")]
+    public async Task<IActionResult> GetDashboard(string companyCen)
+        => Ok(await _inventory.GetDashboardAsync(companyCen));
 
-    [HttpPost("company/{companyId}/products")]
-    public async Task<IActionResult> CreateProduct(int companyId, [FromBody] CreateProductRequest request) => 
-        Ok(await _catalog.CreateProductAsync(companyId, request));
+    // ── CATEGORIES ────────────────────────────────
+    [HttpGet("categories")]
+    public async Task<IActionResult> GetCategories(string companyCen)
+        => Ok(await _catalog.GetCategoriesAsync(companyCen));
 
-    [HttpPut("company/{companyId}/products/{productId}")]
-    public async Task<IActionResult> UpdateProduct(int companyId, int productId, [FromBody] CreateProductRequest request)
+    [HttpPost("categories")]
+    public async Task<IActionResult> CreateCategory(string companyCen, [FromBody] CreateCategoryContractRequest request)
     {
-        await _catalog.UpdateProductAsync(companyId, productId, request);
-        return NoContent();
+        var result = await _catalog.CreateCategoryAsync(companyCen, request);
+        return CreatedAtAction(nameof(GetCategories), new { companyCen }, result);
     }
 
-    [HttpDelete("company/{companyId}/products/{productId}")]
-    public async Task<IActionResult> DeleteProduct(int companyId, int productId)
+    [HttpPut("categories/{categoryCen}")]
+    public async Task<IActionResult> UpdateCategory(string companyCen, string categoryCen, [FromBody] CreateCategoryContractRequest request)
+        => Ok(await _catalog.UpdateCategoryAsync(companyCen, categoryCen, request));
+
+    // ── UNITS ─────────────────────────────────────
+    [HttpGet("units")]
+    public async Task<IActionResult> GetUnits(string companyCen)
+        => Ok(await _catalog.GetUnitsAsync(companyCen));
+
+    [HttpPost("units")]
+    public async Task<IActionResult> CreateUnit(string companyCen, [FromBody] CreateUnitContractRequest request)
     {
-        await _catalog.DeleteProductAsync(companyId, productId);
-        return NoContent();
+        var result = await _catalog.CreateUnitAsync(companyCen, request);
+        return CreatedAtAction(nameof(GetUnits), new { companyCen }, result);
     }
 
-    [HttpGet("company/{companyId}/categories")]
-    public async Task<IActionResult> GetCategories(int companyId) => 
-        Ok(await _catalog.GetCategoriesAsync(companyId));
+    [HttpPut("units/{unitCen}")]
+    public async Task<IActionResult> UpdateUnit(string companyCen, string unitCen, [FromBody] CreateUnitContractRequest request)
+        => Ok(await _catalog.UpdateUnitAsync(companyCen, unitCen, request));
 
-    [HttpPost("company/{companyId}/categories")]
-    public async Task<IActionResult> CreateCategory(int companyId, [FromBody] CreateCategoryRequest request) => 
-        Ok(await _catalog.CreateCategoryAsync(companyId, request));
+    // ── WAREHOUSES ────────────────────────────────
+    [HttpGet("warehouses")]
+    public async Task<IActionResult> GetWarehouses(string companyCen)
+        => Ok(await _catalog.GetWarehousesAsync(companyCen));
 
-    [HttpGet("company/{companyId}/warehouses")]
-    public async Task<IActionResult> GetWarehouses(int companyId) => 
-        Ok(await _catalog.GetWarehousesAsync(companyId));
+    [HttpPost("warehouses")]
+    [ApiExplorerSettings(IgnoreApi = true)]
+    public async Task<IActionResult> CreateWarehouse(string companyCen, [FromBody] CreateWarehouseContractRequest request)
+    {
+        var result = await _catalog.CreateWarehouseAsync(companyCen, request);
+        return CreatedAtAction(nameof(GetWarehouses), new { companyCen }, result);
+    }
 
-    [HttpPost("company/{companyId}/warehouses")]
-    public async Task<IActionResult> CreateWarehouse(int companyId, [FromBody] CreateWarehouseRequest request) => 
-        Ok(await _catalog.CreateWarehouseAsync(companyId, request));
+    // ── SELLABLE PRODUCTS ─────────────────────────
+    [HttpGet("sellable-products")]
+    public async Task<IActionResult> GetSellableProducts(
+        string companyCen,
+        [FromQuery] string? search = null,
+        [FromQuery] string? categoryCen = null,
+        [FromQuery] string? warehouseCen = null,
+        [FromQuery] bool onlyAvailable = true)
+        => Ok(await _catalog.GetSellableProductsAsync(companyCen, search, categoryCen, warehouseCen, onlyAvailable));
 }

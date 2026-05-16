@@ -15,8 +15,10 @@ public interface IGenericRepository<T> where T : class
 public interface IStockRepository
 {
     Task<Stock?> GetAsync(int companyId, int warehouseId, int productId);
+    Task<Stock?> GetByProductAndWarehouseCodeAsync(int companyId, string productCode, string warehouseCode);
     Task<List<Stock>> GetByProductAsync(int companyId, int productId);
     Task<List<Stock>> GetByWarehouseAsync(int companyId, int warehouseId);
+    Task<List<Stock>> GetByCompanyAsync(int companyId);
     Task CreateAsync(Stock stock);
     Task UpdateAsync(Stock stock);
 }
@@ -30,8 +32,9 @@ public interface IUnitOfWork
     IGenericRepository<Product> Products { get; }
     IGenericRepository<Movement> Movements { get; }
     IGenericRepository<OperationDocument> OperationDocuments { get; }
-    
+    IGenericRepository<UnitsMeasure> UnitsMeasure { get; }
+
     IStockRepository Stocks { get; }
-    
+
     Task SaveAsync();
 }

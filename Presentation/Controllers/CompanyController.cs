@@ -5,21 +5,25 @@ using Microsoft.AspNetCore.Mvc;
 namespace Inventario.API.Presentation.Controllers;
 
 /// <summary>
-/// Endpoint INTERNO de administración. NO es parte del contrato público.
+/// InventoryCompaniesContract — Parte del contrato público v1
+/// GET /api/inventory/companies
+/// GET /api/inventory/companies/{companyCen}
 /// </summary>
 [ApiController]
-[Route("api/[controller]")]
-[ApiExplorerSettings(IgnoreApi = true)]
+[Route("api/inventory")]
 public class CompanyController : ControllerBase
 {
-    private readonly ICompanyService _companyService;
+    private readonly ICompanyService _service;
+    public CompanyController(ICompanyService service) => _service = service;
 
-    public CompanyController(ICompanyService companyService)
+    [HttpGet("companies")]
+    public async Task<IActionResult> GetCompanies()
+        => Ok(await _service.GetAllAsync());
+
+    [HttpGet("companies/{companyCen}")]
+    public async Task<IActionResult> GetCompany(string companyCen)
     {
-        _companyService = companyService;
+        var company = await _service.GetByCenAsync(companyCen);
+        return company == null ? NotFound() : Ok(company);
     }
-
-    [HttpGet]
-    public async Task<IActionResult> GetCompanies() => 
-        Ok(await _companyService.GetActiveCompaniesAsync());
 }
