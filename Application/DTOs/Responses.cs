@@ -1,31 +1,21 @@
+using System.Text.Json.Serialization;
+
 namespace Inventario.API.Application.DTOs;
 
-// ──────────────────────────────────────────
-// COMPANIES CONTRACT
-// ──────────────────────────────────────────
 public class CompanyContractDto
 {
     public string CompanyCen { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
-    public string? Nit { get; set; }
-    public string? Phone { get; set; }
-    public string? Email { get; set; }
-    public string? Address { get; set; }
-    public string? City { get; set; }
-    public string? Country { get; set; }
-    public bool Active { get; set; }
+    public bool IsActive { get; set; }
 }
 
 public class CompanyLookupContractDto
 {
+    public int CompanyId { get; set; }
     public string CompanyCen { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
-    public bool Active { get; set; }
 }
 
-// ──────────────────────────────────────────
-// DASHBOARD CONTRACT
-// ──────────────────────────────────────────
 public class InventoryDashboardContractDto
 {
     public string CompanyCen { get; set; } = string.Empty;
@@ -35,43 +25,29 @@ public class InventoryDashboardContractDto
     public int OutOfStockCount { get; set; }
 }
 
-// ──────────────────────────────────────────
-// CATEGORIES CONTRACT
-// ──────────────────────────────────────────
 public class CategoryContractDto
 {
     public string CategoryCen { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public string? Description { get; set; }
-    public bool Active { get; set; }
+    public bool IsActive { get; set; }
 }
 
-// ──────────────────────────────────────────
-// UNITS CONTRACT
-// ──────────────────────────────────────────
 public class UnitContractDto
 {
     public string UnitCen { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public string? Abbreviation { get; set; }
-    public bool Active { get; set; }
+    public bool IsActive { get; set; }
 }
 
-// ──────────────────────────────────────────
-// WAREHOUSES CONTRACT
-// ──────────────────────────────────────────
 public class WarehouseContractDto
 {
     public string WarehouseCen { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
-    public string? Description { get; set; }
-    public string? LocationName { get; set; }
-    public bool Active { get; set; }
+    public bool IsActive { get; set; }
 }
 
-// ──────────────────────────────────────────
-// PRODUCTS CONTRACT
-// ──────────────────────────────────────────
 public class ProductContractDto
 {
     public string ProductCen { get; set; } = string.Empty;
@@ -82,12 +58,11 @@ public class ProductContractDto
     public string? CategoryName { get; set; }
     public string? UnitCen { get; set; }
     public string? UnitName { get; set; }
-    public decimal Price { get; set; }
-    public decimal Cost { get; set; }
-    public bool TrackStock { get; set; }
-    public string Status { get; set; } = "active"; // active | inactive | out_of_stock
+    public decimal SalePrice { get; set; }
+    public decimal CostPrice { get; set; }
+    public decimal ReorderLevel { get; set; }
+    public string Status { get; set; } = "ACTIVE";
     public string? StationCode { get; set; }
-    public DateTime CreatedAt { get; set; }
 }
 
 public class SellableProductContractDto
@@ -95,13 +70,13 @@ public class SellableProductContractDto
     public string ProductCen { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public string? Description { get; set; }
-    public decimal Price { get; set; }
+    public decimal SalePrice { get; set; }
     public string? CategoryCen { get; set; }
     public string? CategoryName { get; set; }
     public string? UnitCen { get; set; }
     public string? StationCode { get; set; }
-    public bool HasStock { get; set; }
-    public decimal CurrentStock { get; set; }
+    public decimal AvailableQuantity { get; set; }
+    public bool IsAvailable { get; set; }
 }
 
 public class ProductLookupContractDto
@@ -109,40 +84,51 @@ public class ProductLookupContractDto
     public string ProductCen { get; set; } = string.Empty;
     public string Name { get; set; } = string.Empty;
     public string Sku { get; set; } = string.Empty;
-    public decimal Price { get; set; }
+    public decimal SalePrice { get; set; }
+    public string? CategoryCen { get; set; }
+    public string? CategoryName { get; set; }
 }
 
-// ──────────────────────────────────────────
-// STOCK CONTRACT
-// ──────────────────────────────────────────
 public class StockContractDto
 {
     public string ProductCen { get; set; } = string.Empty;
     public string ProductName { get; set; } = string.Empty;
     public string WarehouseCen { get; set; } = string.Empty;
     public string WarehouseName { get; set; } = string.Empty;
-    public decimal Quantity { get; set; }
-    public decimal MinQuantity { get; set; }
+    public decimal AvailableQuantity { get; set; }
+    public decimal ReservedQuantity { get; set; } = 0;
+    public string UnitName { get; set; } = string.Empty;
+    public decimal ReorderLevel { get; set; }
     public bool IsLowStock { get; set; }
 }
 
-public class StockValidationResultDto
+public class StockValidationContractResponse
 {
     public bool IsValid { get; set; }
-    public List<StockValidationItemDto> Items { get; set; } = new();
+    public List<StockRequirementContractDto> Requirements { get; set; } = new();
 }
 
-public class StockValidationItemDto
+public class StockConsumeContractResponse
+{
+    public bool Success { get; set; }
+    public string? DocumentCen { get; set; }
+    public string? DocumentType { get; set; }
+    public List<string> GeneratedMovementCens { get; set; } = new();
+    public List<StockRequirementContractDto> Requirements { get; set; } = new();
+}
+
+public class StockRequirementContractDto
 {
     public string ProductCen { get; set; } = string.Empty;
-    public decimal Requested { get; set; }
-    public decimal Available { get; set; }
-    public bool HasStock { get; set; }
+    public string? ProductName { get; set; }
+    public string? WarehouseCen { get; set; }
+    public decimal RequestedQuantity { get; set; }
+    public decimal AvailableQuantity { get; set; }
+    public decimal MissingQuantity { get; set; }
+    public string? UnitName { get; set; }
+    public string? Reason { get; set; }
 }
 
-// ──────────────────────────────────────────
-// KARDEX / MOVEMENTS CONTRACT
-// ──────────────────────────────────────────
 public class KardexMovementContractDto
 {
     public string MovementCen { get; set; } = string.Empty;
@@ -167,12 +153,11 @@ public class GeneratedMovementContractDto
 {
     public string MovementCen { get; set; } = string.Empty;
     public string ProductCen { get; set; } = string.Empty;
+    public string WarehouseCen { get; set; } = string.Empty;
+    public decimal Quantity { get; set; }
     public string MovementType { get; set; } = string.Empty;
 }
 
-// ──────────────────────────────────────────
-// DOCUMENTS CONTRACT
-// ──────────────────────────────────────────
 public class InventoryDocumentContractDto
 {
     public string DocumentCen { get; set; } = string.Empty;
@@ -184,17 +169,6 @@ public class InventoryDocumentContractDto
     public List<string> GeneratedMovementCens { get; set; } = new();
 }
 
-public class DocumentItemContractDto
-{
-    public string ProductCen { get; set; } = string.Empty;
-    public string ProductName { get; set; } = string.Empty;
-    public decimal Quantity { get; set; }
-    public string? Notes { get; set; }
-}
-
-// ──────────────────────────────────────────
-// LEGACY — kept for backward-compat internal use
-// ──────────────────────────────────────────
 public class DashboardResponse
 {
     public int TotalProducts { get; set; }
@@ -246,6 +220,7 @@ public class OperationDocumentResponse
 
 public class LocationResponse
 {
+    public string LocationCen { get; set; } = string.Empty;
     public int Id { get; set; }
     public string Name { get; set; } = string.Empty;
     public string Address { get; set; } = string.Empty;
@@ -258,7 +233,6 @@ public class CompanyResponse
     public string Name { get; set; } = string.Empty;
 }
 
-// ProductResponseDto used by InventoryService
 public class ProductResponseDto
 {
     public int Id { get; set; }
@@ -266,10 +240,9 @@ public class ProductResponseDto
     public string Name { get; set; } = string.Empty;
     public string? Description { get; set; }
     public int? CategoryId { get; set; }
-    public int? UnitMeasureId { get; set; }
-    public decimal Price { get; set; }
+    public int? UnitId { get; set; }
+    public decimal SalePrice { get; set; }
     public bool IsActive { get; set; }
-    public bool IsOutOfStock { get; set; }
     public string? StationCode { get; set; }
     public DateTime CreatedAt { get; set; }
 }
