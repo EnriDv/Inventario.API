@@ -7,6 +7,7 @@ using Inventario.API.Application.Interfaces;
 
 namespace Inventario.API.Presentation.Controllers;
 
+// ya no existe en la logica / depreado
 [ApiController]
 [Route("api/[controller]")]
 [ApiExplorerSettings(IgnoreApi = true)]

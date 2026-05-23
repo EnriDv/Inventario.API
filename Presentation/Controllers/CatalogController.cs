@@ -14,20 +14,13 @@ namespace Inventario.API.Presentation.Controllers;
 public class CatalogController : ControllerBase
 {
     private readonly ICatalogService _catalog;
-    private readonly IInventoryService _inventory;
 
-    public CatalogController(ICatalogService catalog, IInventoryService inventory)
+    public CatalogController(ICatalogService catalog)
     {
         _catalog = catalog;
-        _inventory = inventory;
     }
 
-    // ── DASHBOARD ────────────────────────────────
-    [HttpGet("dashboard")]
-    public async Task<IActionResult> GetDashboard(string companyCen)
-        => Ok(await _inventory.GetDashboardAsync(companyCen));
-
-    // ── CATEGORIES ────────────────────────────────
+    // ── CATEGORIES ──────────────────────────────── CORRECTO
     [HttpGet("categories")]
     public async Task<IActionResult> GetCategories(string companyCen)
         => Ok(await _catalog.GetCategoriesAsync(companyCen));

@@ -11,10 +11,15 @@ namespace Inventario.API.Presentation.Controllers;
 /// </summary>
 [ApiController]
 [Route("api/inventory")]
+
 public class CompanyController : ControllerBase
 {
     private readonly ICompanyService _service;
-    public CompanyController(ICompanyService service) => _service = service;
+
+    public CompanyController(ICompanyService service)
+    {
+        _service = service;
+    }
 
     [HttpGet("companies")]
     public async Task<IActionResult> GetCompanies()
