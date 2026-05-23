@@ -1,21 +1,31 @@
+﻿using System;
+using System.Collections.Generic;
+
 namespace Inventario.API.Domain.Entities;
 
-public class Company
+public partial class Company
 {
     public int Id { get; set; }
-    public string Name { get; set; } = string.Empty;
-    public string? Nit { get; set; }
-    public string? Phone { get; set; }
-    public string? Email { get; set; }
-    public string? Address { get; set; }
-    public string? City { get; set; }
-    public string? Country { get; set; }
-    public bool Active { get; set; } = true;
-    public DateTime CreatedAt { get; set; }
-    public DateTime UpdatedAt { get; set; }
 
-    public virtual ICollection<Location> Locations { get; set; } = new List<Location>();
+    public Guid Cen { get; set; }
+
+    public string Name { get; set; } = null!;
+
+    public string? ImageUrl { get; set; }
+
+    public bool IsDeleted { get; set; }
+
+    public decimal GlobalTax { get; set; }
+
     public virtual ICollection<Category> Categories { get; set; } = new List<Category>();
-    public virtual ICollection<Warehouse> Warehouses { get; set; } = new List<Warehouse>();
+
+    public virtual ICollection<InventoryMovement> InventoryMovements { get; set; } = new List<InventoryMovement>();
+
     public virtual ICollection<Product> Products { get; set; } = new List<Product>();
+
+    public virtual ICollection<Supplier> Suppliers { get; set; } = new List<Supplier>();
+
+    public virtual ICollection<Unit> Units { get; set; } = new List<Unit>();
+
+    public virtual ICollection<Warehouse> Warehouses { get; set; } = new List<Warehouse>();
 }
