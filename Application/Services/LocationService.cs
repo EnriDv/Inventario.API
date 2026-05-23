@@ -1,26 +1,18 @@
 using Inventario.API.Application.DTOs;
 using Inventario.API.Application.Interfaces;
+using Shared.Core.Cen;
 
 namespace Inventario.API.Application.Services;
 
 public class LocationService : ILocationService
 {
-    private readonly IUnitOfWork _uow;
-
-    public LocationService(IUnitOfWork uow)
+    public Task<List<LocationResponse>> GetLocationsAsync(int companyId)
     {
-        _uow = uow;
+        return Task.FromResult(new List<LocationResponse>());
     }
 
-    public async Task<List<LocationResponse>> GetLocationsAsync(int companyId)
+    public Task<List<LocationResponse>> GetLocationsByCompanyCenAsync(string companyCen)
     {
-        var locations = await _uow.Locations.GetAllAsync(l => l.CompanyId == companyId && l.Active);
-        return locations.Select(l => new LocationResponse
-        {
-            Id = l.Id,
-            Name = l.Name,
-            Address = l.Address ?? string.Empty,
-            Active = l.Active
-        }).ToList();
+        return Task.FromResult(new List<LocationResponse>());
     }
 }

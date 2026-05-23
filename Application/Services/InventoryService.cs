@@ -2,171 +2,245 @@ using Inventario.API.Application.DTOs;
 using Inventario.API.Application.Interfaces;
 using Inventario.API.Domain.Entities;
 using Inventario.API.Domain.Exceptions;
+using Inventario.API.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Shared.Core.Cen;
 
 namespace Inventario.API.Application.Services;
 
 public class InventoryService : IInventoryService
 {
     private readonly IUnitOfWork _uow;
+    private readonly InventarioDbContext _ctx;
 
-    public InventoryService(IUnitOfWork uow) => _uow = uow;
-
-    // ── Helpers ──────────────────────────────────
-    private async Task<int> ResolveCompanyIdAsync(string companyCen)
+    public InventoryService(IUnitOfWork uow, InventarioDbContext ctx)
     {
-        if (!int.TryParse(companyCen, out var id))
-            throw new InventoryException($"CEN de empresa inválido: {companyCen}");
-        var company = await _uow.Companies.GetByIdAsync(id);
-        if (company == null || !company.Active)
-            throw new InventoryException($"Empresa no encontrada: {companyCen}");
-        return id;
+        _uow = uow;
+        _ctx = ctx;
     }
 
-    private async Task<int> ResolveWarehouseIdAsync(int companyId, string warehouseCen)
-    {
-        var warehouses = await _uow.Warehouses.GetAllAsync(w => w.CompanyId == companyId && w.Code == warehouseCen);
-        return warehouses.FirstOrDefault()?.Id
-            ?? throw new InventoryException($"Almacén no encontrado: {warehouseCen}");
-    }
-
-    private async Task<int> ResolveProductIdAsync(int companyId, string productCen)
-    {
-        var products = await _uow.Products.GetAllAsync(p => p.CompanyId == companyId && p.Code == productCen);
-        return products.FirstOrDefault()?.Id
-            ?? throw new InventoryException($"Producto no encontrado: {productCen}");
-    }
-
-    // ── DASHBOARD ────────────────────────────────
     public async Task<InventoryDashboardContractDto> GetDashboardAsync(string companyCen)
     {
-        var companyId = await ResolveCompanyIdAsync(companyCen);
-        var products = await _uow.Products.GetAllAsync(p => p.CompanyId == companyId && p.Active);
+        var company = await InventarioCenResolver.ResolveCompanyAsync(_uow, companyCen);
+        var companyId = company.Id;
+        var products = await _uow.Products.GetAllAsync(p => p.CompanyId == companyId && p.IsActive && !p.IsDeleted);
         var stocks = await _uow.Stocks.GetByCompanyAsync(companyId);
 
         return new InventoryDashboardContractDto
         {
-            CompanyCen = companyCen,
+            CompanyCen = CenParser.Format(company.Cen),
             TotalProducts = products.Count(),
             TotalStockQuantity = stocks.Sum(s => s.Quantity),
-            LowStockCount = stocks.Count(s => s.Quantity > 0 && s.Quantity <= s.MinQuantity),
-            OutOfStockCount = products.Count(p => p.IsOutOfStock)
+            LowStockCount = stocks.Count(s =>
+            {
+                var reorder = s.Product?.ReorderLevel ?? 0;
+                return s.Quantity > 0 && s.Quantity <= reorder;
+            }),
+            OutOfStockCount = stocks.Count(s => s.Quantity <= 0)
         };
     }
 
-    // ── STOCK ─────────────────────────────────────
     public async Task<List<StockContractDto>> GetStockAsync(string companyCen, string? warehouseCen = null, string? productCen = null)
     {
-        var companyId = await ResolveCompanyIdAsync(companyCen);
+        var companyId = await InventarioCenResolver.ResolveCompanyIdAsync(_uow, companyCen);
         var stocks = await _uow.Stocks.GetByCompanyAsync(companyId);
 
         if (warehouseCen != null)
-            stocks = stocks.Where(s => s.Warehouse?.Code == warehouseCen).ToList();
+            stocks = stocks.Where(s => s.Warehouse != null && s.Warehouse.Cen == CenParser.ParseRequired(warehouseCen, "bodega")).ToList();
         if (productCen != null)
-            stocks = stocks.Where(s => s.Product?.Code == productCen).ToList();
+            stocks = stocks.Where(s => s.Product != null && s.Product.Cen == CenParser.ParseRequired(productCen, "producto")).ToList();
 
-        return stocks.Select(s => new StockContractDto
+        return stocks.Select(s =>
         {
-            ProductCen = s.Product?.Code ?? string.Empty,
-            ProductName = s.Product?.Name ?? string.Empty,
-            WarehouseCen = s.Warehouse?.Code ?? string.Empty,
-            WarehouseName = s.Warehouse?.Name ?? string.Empty,
-            Quantity = s.Quantity,
-            MinQuantity = s.MinQuantity,
-            IsLowStock = s.Quantity > 0 && s.Quantity <= s.MinQuantity
+            var reorder = s.Product?.ReorderLevel ?? 0;
+            return new StockContractDto
+            {
+                ProductCen = s.Product != null ? CenParser.Format(s.Product.Cen) : string.Empty,
+                ProductName = s.Product?.CoreProduct?.Name ?? s.Product?.Sku ?? string.Empty,
+                WarehouseCen = s.Warehouse != null ? CenParser.Format(s.Warehouse.Cen) : string.Empty,
+                WarehouseName = s.Warehouse?.Name ?? string.Empty,
+                AvailableQuantity = s.Quantity,
+                ReservedQuantity = 0,
+                UnitName = s.Product?.Unit?.Name ?? string.Empty,
+                ReorderLevel = reorder,
+                IsLowStock = s.Quantity > 0 && s.Quantity <= reorder
+            };
         }).ToList();
     }
 
-    public async Task<StockValidationResultDto> ValidateStockAsync(string companyCen, ValidateStockContractRequest request)
+    public async Task<StockValidationContractResponse> ValidateStockAsync(string companyCen, ValidateStockContractRequest request)
     {
-        var companyId = await ResolveCompanyIdAsync(companyCen);
-        var result = new StockValidationResultDto { IsValid = true, Items = new() };
+        var companyId = await InventarioCenResolver.ResolveCompanyIdAsync(_uow, companyCen);
+        var result = new StockValidationContractResponse { IsValid = true, Requirements = new() };
+        var warehouseId = string.IsNullOrWhiteSpace(request.WarehouseCen)
+            ? (int?)null
+            : await InventarioCenResolver.ResolveWarehouseIdAsync(_uow, companyId, request.WarehouseCen);
 
         foreach (var item in request.Items)
         {
-            var productId = await ResolveProductIdAsync(companyId, item.ProductCen);
+            var productId = await InventarioCenResolver.ResolveProductIdAsync(_uow, companyId, item.ProductCen);
             var stocks = await _uow.Stocks.GetByProductAsync(companyId, productId);
-            decimal available = stocks.Sum(s => s.Quantity);
 
-            var itemResult = new StockValidationItemDto
+            if (warehouseId.HasValue)
+                stocks = stocks.Where(s => s.WarehouseId == warehouseId.Value).ToList();
+
+            decimal available = stocks.Sum(s => s.Quantity);
+            var product = stocks.FirstOrDefault()?.Product;
+            var warehouseCen = warehouseId.HasValue
+                ? (await _uow.Warehouses.GetByIdAsync(warehouseId.Value))?.Cen.ToString()
+                : null;
+
+            var missing = item.Quantity > available ? item.Quantity - available : 0;
+
+            result.Requirements.Add(new StockRequirementContractDto
             {
                 ProductCen = item.ProductCen,
-                Requested = item.Quantity,
-                Available = available,
-                HasStock = available >= item.Quantity
-            };
+                ProductName = product?.CoreProduct?.Name ?? product?.Sku,
+                WarehouseCen = warehouseCen,
+                RequestedQuantity = item.Quantity,
+                AvailableQuantity = available,
+                MissingQuantity = missing,
+                UnitName = product?.Unit?.Name,
+                Reason = missing > 0 ? "Stock insuficiente" : "Stock suficiente"
+            });
 
-            if (!itemResult.HasStock) result.IsValid = false;
-            result.Items.Add(itemResult);
+            if (missing > 0) result.IsValid = false;
         }
 
         return result;
     }
 
-    public async Task ConsumeStockAsync(string companyCen, ConsumeStockContractRequest request)
+    public async Task<StockConsumeContractResponse> ConsumeStockAsync(string companyCen, ConsumeStockContractRequest request)
     {
-        var companyId = await ResolveCompanyIdAsync(companyCen);
+        var companyId = await InventarioCenResolver.ResolveCompanyIdAsync(_uow, companyCen);
+        var defaultWarehouseId = await InventarioCenResolver.ResolveMainWarehouseIdAsync(_uow, companyId);
+        var generatedMovementCens = new List<string>();
 
-        foreach (var item in request.Items)
+        await using var transaction = await _ctx.Database.BeginTransactionAsync();
+
+        try
         {
-            var warehouseCen = item.WarehouseCen;
+            foreach (var item in request.Items)
+            {
+                var warehouseCen = string.IsNullOrWhiteSpace(item.WarehouseCen) ? request.WarehouseCen : item.WarehouseCen;
+                var productId = await InventarioCenResolver.ResolveProductIdAsync(_uow, companyId, item.ProductCen);
 
-            if (warehouseCen != null)
-            {
-                var warehouseId = await ResolveWarehouseIdAsync(companyId, warehouseCen);
-                var productId = await ResolveProductIdAsync(companyId, item.ProductCen);
-                await AdjustStockInternalAsync(companyId, new AdjustStockRequest
+                if (!string.IsNullOrWhiteSpace(warehouseCen))
                 {
-                    ProductId = productId,
-                    WarehouseId = warehouseId,
-                    MovementType = "OUT",
-                    Quantity = item.Quantity,
-                    Reference = request.Reference
-                });
-            }
-            else
-            {
-                // Consume from first warehouse with enough stock
-                var productId = await ResolveProductIdAsync(companyId, item.ProductCen);
+                    var warehouseId = await InventarioCenResolver.ResolveWarehouseIdAsync(_uow, companyId, warehouseCen);
+                    await AdjustStockInternalAsync(companyId, new AdjustStockRequest
+                    {
+                        ProductId = productId,
+                        WarehouseId = warehouseId,
+                        MovementType = "OUT",
+                        Quantity = item.Quantity,
+                        Reference = request.ReferenceCen ?? request.Reason,
+                        Notes = request.Reason
+                    });
+
+                    var lastTx = await _ctx.Transactions
+                        .Where(t => t.WarehouseId == warehouseId && t.ProductId == productId && !t.IsDeleted)
+                        .OrderByDescending(t => t.Id)
+                        .FirstOrDefaultAsync();
+
+                    if (lastTx != null)
+                        generatedMovementCens.Add(CenParser.Format(lastTx.Cen));
+
+                    continue;
+                }
+
                 var stocks = await _uow.Stocks.GetByProductAsync(companyId, productId);
-                var stockWithEnough = stocks.FirstOrDefault(s => s.Quantity >= item.Quantity)
-                    ?? throw new InventoryException($"Stock insuficiente para producto: {item.ProductCen}");
+                var available = stocks.Sum(s => s.Quantity);
 
-                await AdjustStockInternalAsync(companyId, new AdjustStockRequest
+                if (available < item.Quantity)
+                    throw new InventoryException($"Stock insuficiente para producto: {item.ProductCen}");
+
+                var remaining = item.Quantity;
+                var candidates = stocks
+                    .OrderByDescending(s => s.WarehouseId == defaultWarehouseId)
+                    .ThenByDescending(s => s.Quantity)
+                    .ToList();
+
+                foreach (var stock in candidates)
                 {
-                    ProductId = productId,
-                    WarehouseId = stockWithEnough.WarehouseId,
-                    MovementType = "OUT",
-                    Quantity = item.Quantity,
-                    Reference = request.Reference
-                });
+                    if (remaining <= 0)
+                        break;
+
+                    var consumeQuantity = Math.Min((decimal)stock.Quantity, remaining);
+                    if (consumeQuantity <= 0)
+                        continue;
+
+                    await AdjustStockInternalAsync(companyId, new AdjustStockRequest
+                    {
+                        ProductId = productId,
+                        WarehouseId = stock.WarehouseId,
+                        MovementType = "OUT",
+                        Quantity = consumeQuantity,
+                        Reference = request.ReferenceCen ?? request.Reason,
+                        Notes = request.Reason
+                    });
+
+                    var lastTx = await _ctx.Transactions
+                        .Where(t => t.WarehouseId == stock.WarehouseId && t.ProductId == productId && !t.IsDeleted)
+                        .OrderByDescending(t => t.Id)
+                        .FirstOrDefaultAsync();
+
+                    if (lastTx != null)
+                        generatedMovementCens.Add(CenParser.Format(lastTx.Cen));
+
+                    remaining -= consumeQuantity;
+                }
+
+                if (remaining > 0)
+                    throw new InventoryException($"Stock insuficiente para producto: {item.ProductCen}");
             }
+
+            await transaction.CommitAsync();
+
+            return new StockConsumeContractResponse
+            {
+                Success = true,
+                DocumentCen = request.ReferenceCen,
+                DocumentType = "CONSUME",
+                GeneratedMovementCens = generatedMovementCens
+            };
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            throw;
         }
     }
 
     public async Task IncreaseStockAsync(string companyCen, IncreaseStockContractRequest request)
     {
-        var companyId = await ResolveCompanyIdAsync(companyCen);
+        var companyId = await InventarioCenResolver.ResolveCompanyIdAsync(_uow, companyCen);
+        var warehouseId = string.IsNullOrWhiteSpace(request.WarehouseCen)
+            ? await InventarioCenResolver.ResolveMainWarehouseIdAsync(_uow, companyId)
+            : await InventarioCenResolver.ResolveWarehouseIdAsync(_uow, companyId, request.WarehouseCen);
 
         foreach (var item in request.Items)
         {
-            var warehouseId = await ResolveWarehouseIdAsync(companyId, item.WarehouseCen);
-            var productId = await ResolveProductIdAsync(companyId, item.ProductCen);
+            var productId = await InventarioCenResolver.ResolveProductIdAsync(_uow, companyId, item.ProductCen);
             await AdjustStockInternalAsync(companyId, new AdjustStockRequest
             {
                 ProductId = productId,
                 WarehouseId = warehouseId,
                 MovementType = "IN",
                 Quantity = item.Quantity,
-                Reference = request.Reference
+                Reference = request.ReferenceCen ?? request.Reason,
+                Notes = request.Reason
             });
         }
     }
 
     public async Task AdjustStockAsync(string companyCen, StockAdjustmentContractRequest request)
     {
-        var companyId = await ResolveCompanyIdAsync(companyCen);
-        var warehouseId = await ResolveWarehouseIdAsync(companyId, request.WarehouseCen);
-        var productId = await ResolveProductIdAsync(companyId, request.ProductCen);
+        var companyId = await InventarioCenResolver.ResolveCompanyIdAsync(_uow, companyCen);
+        var warehouseId = string.IsNullOrWhiteSpace(request.WarehouseCen)
+            ? await InventarioCenResolver.ResolveMainWarehouseIdAsync(_uow, companyId)
+            : await InventarioCenResolver.ResolveWarehouseIdAsync(_uow, companyId, request.WarehouseCen);
+        var productId = await InventarioCenResolver.ResolveProductIdAsync(_uow, companyId, request.ProductCen);
 
         await AdjustStockInternalAsync(companyId, new AdjustStockRequest
         {
@@ -182,19 +256,24 @@ public class InventoryService : IInventoryService
     public async Task<InventoryAdjustmentContractResponse> CreateStockAdjustmentAsync(
         string companyCen, InventoryAdjustmentContractRequest request)
     {
-        var companyId = await ResolveCompanyIdAsync(companyCen);
-        var warehouseId = await ResolveWarehouseIdAsync(companyId, request.WarehouseCen);
-        var adjustmentCen = $"ADJ-{DateTime.UtcNow.Ticks}";
+        var companyId = await InventarioCenResolver.ResolveCompanyIdAsync(_uow, companyCen);
+        var warehouseId = string.IsNullOrWhiteSpace(request.WarehouseCen)
+            ? await InventarioCenResolver.ResolveMainWarehouseIdAsync(_uow, companyId)
+            : await InventarioCenResolver.ResolveWarehouseIdAsync(_uow, companyId, request.WarehouseCen);
+        var adjustmentRef = $"ADJ-{DateTime.UtcNow.Ticks}";
         var generated = new List<GeneratedMovementContractDto>();
+
+        var warehouse = await _uow.Warehouses.GetByIdAsync(warehouseId);
+        var warehouseCenStr = warehouse != null ? CenParser.Format(warehouse.Cen) : request.WarehouseCen;
 
         foreach (var line in request.Lines)
         {
-            var productId = await ResolveProductIdAsync(companyId, line.ProductCen);
+            var productId = await InventarioCenResolver.ResolveProductIdAsync(_uow, companyId, line.ProductCen);
             var movementType = line.AdjustmentType.ToUpperInvariant() switch
             {
-                "IN" or "ENTRY" => "IN",
-                "OUT" or "EXIT" => "OUT",
-                _ => "ADJUSTMENT"
+                "IN" or "ENTRY" or "INCREASE" => "IN",
+                "OUT" or "EXIT" or "DECREASE" => "OUT",
+                _ => "IN"
             };
 
             await AdjustStockInternalAsync(companyId, new AdjustStockRequest
@@ -203,20 +282,24 @@ public class InventoryService : IInventoryService
                 WarehouseId = warehouseId,
                 MovementType = movementType,
                 Quantity = line.Quantity,
-                Reference = adjustmentCen,
+                Reference = adjustmentRef,
                 Notes = request.Reason
             });
 
-            var movements = await _uow.Movements.GetAllAsync(
-                m => m.CompanyId == companyId && m.Reference == adjustmentCen && m.ProductId == productId,
-                "Product");
-            var last = movements.OrderByDescending(m => m.Id).FirstOrDefault();
-            if (last != null)
+            var lastTx = await _ctx.Transactions
+                .Include(t => t.Product)
+                .Where(t => t.WarehouseId == warehouseId && t.ProductId == productId && !t.IsDeleted)
+                .OrderByDescending(t => t.Id)
+                .FirstOrDefaultAsync();
+
+            if (lastTx != null)
             {
                 generated.Add(new GeneratedMovementContractDto
                 {
-                    MovementCen = last.Id.ToString(),
-                    ProductCen = last.Product?.Code ?? line.ProductCen,
+                    MovementCen = CenParser.Format(lastTx.Cen),
+                    ProductCen = lastTx.Product != null ? CenParser.Format(lastTx.Product.Cen) : line.ProductCen,
+                    WarehouseCen = warehouseCenStr,
+                    Quantity = lastTx.Quantity,
                     MovementType = movementType
                 });
             }
@@ -224,167 +307,247 @@ public class InventoryService : IInventoryService
 
         return new InventoryAdjustmentContractResponse
         {
-            AdjustmentCen = adjustmentCen,
+            AdjustmentCen = adjustmentRef,
             Status = "CONFIRMED",
             GeneratedMovements = generated
         };
     }
 
-    // ── KARDEX ───────────────────────────────────
-    public async Task<List<KardexMovementContractDto>> GetKardexAsync(string companyCen, string productCen, string? warehouseCen = null, DateTime? from = null, DateTime? to = null)
+    public async Task<List<KardexMovementContractDto>> GetKardexAsync(
+        string companyCen, string productCen, string? warehouseCen = null, DateTime? from = null, DateTime? to = null)
     {
-        var companyId = await ResolveCompanyIdAsync(companyCen);
-        var productId = await ResolveProductIdAsync(companyId, productCen);
+        var companyId = await InventarioCenResolver.ResolveCompanyIdAsync(_uow, companyCen);
+        var productId = await InventarioCenResolver.ResolveProductIdAsync(_uow, companyId, productCen);
 
-        var movements = await _uow.Movements.GetAllAsync(
-            m => m.CompanyId == companyId && m.ProductId == productId
-                 && (from == null || m.CreatedAt >= from)
-                 && (to == null || m.CreatedAt <= to),
-            "Warehouse,MovementType");
+        var query = _ctx.Transactions
+            .Include(t => t.Product)
+                .ThenInclude(p => p.CoreProduct)
+            .Include(t => t.Warehouse)
+            .Include(t => t.TransactionType)
+            .Where(t => t.ProductId == productId && !t.IsDeleted);
+
+        if (from.HasValue)
+            query = query.Where(t => t.TransactionDate >= DateOnly.FromDateTime(from.Value));
+        if (to.HasValue)
+            query = query.Where(t => t.TransactionDate <= DateOnly.FromDateTime(to.Value));
 
         if (warehouseCen != null)
         {
-            var warehouseId = await ResolveWarehouseIdAsync(companyId, warehouseCen);
-            movements = movements.Where(m => m.WarehouseId == warehouseId);
+            var warehouseId = await InventarioCenResolver.ResolveWarehouseIdAsync(_uow, companyId, warehouseCen);
+            query = query.Where(t => t.WarehouseId == warehouseId);
         }
 
-        return movements.OrderByDescending(m => m.CreatedAt).Select(m => new KardexMovementContractDto
+        var transactions = await query.OrderByDescending(t => t.Id).ToListAsync();
+
+        return transactions.Select(t => new KardexMovementContractDto
         {
-            MovementCen = m.Id.ToString(),
-            DocumentCen = m.Reference,
-            ProductCen = m.Product?.Code ?? productCen,
-            WarehouseCen = m.Warehouse?.Code ?? string.Empty,
-            MovementType = m.MovementTypeId == 1 ? "IN" : "OUT",
-            Quantity = m.Quantity,
-            UnitCost = m.Product?.Cost,
-            Reason = m.Notes,
-            CreatedAt = m.CreatedAt
+            MovementCen = CenParser.Format(t.Cen),
+            DocumentCen = t.Reason,
+            ProductCen = t.Product != null ? CenParser.Format(t.Product.Cen) : productCen,
+            WarehouseCen = t.Warehouse != null ? CenParser.Format(t.Warehouse.Cen) : string.Empty,
+            MovementType = t.TransactionTypeId == 1 ? "IN" : "OUT",
+            Quantity = t.Quantity,
+            UnitCost = t.Product?.CurrentCost,
+            Reason = t.Reason,
+            CreatedAt = t.TransactionDate.ToDateTime(TimeOnly.MinValue)
         }).ToList();
     }
 
-    // ── DOCUMENTS ────────────────────────────────
-    public async Task<List<InventoryDocumentContractDto>> GetDocumentsAsync(string companyCen, string? documentType = null, DateTime? from = null, DateTime? to = null)
+    public async Task<List<InventoryDocumentContractDto>> GetDocumentsAsync(
+        string companyCen, string? documentType = null, DateTime? from = null, DateTime? to = null)
     {
-        var companyId = await ResolveCompanyIdAsync(companyCen);
-        var docs = await _uow.OperationDocuments.GetAllAsync(
-            d => d.CompanyId == companyId
-                 && (documentType == null || d.OperationType == documentType)
-                 && (from == null || d.CreatedAt >= from)
-                 && (to == null || d.CreatedAt <= to),
-            "Items,Warehouse");
+        var companyId = await InventarioCenResolver.ResolveCompanyIdAsync(_uow, companyCen);
 
-        return docs.OrderByDescending(d => d.CreatedAt).Select(ToContractDto).ToList();
-    }
+        var query = _ctx.InventoryMovements
+            .Include(m => m.Transactions)
+            .Include(m => m.MovementType)
+            .Where(m => m.CompanyId == companyId && !m.IsDeleted);
 
-    public async Task<InventoryDocumentContractDto> CreateDocumentAsync(string companyCen, CreateInventoryDocumentContractRequest request)
-    {
-        var companyId = await ResolveCompanyIdAsync(companyCen);
-        var warehouseId = await ResolveWarehouseIdAsync(companyId, request.WarehouseCen);
-        var warehouse = await _uow.Warehouses.GetByIdAsync(warehouseId);
+        if (from.HasValue)
+            query = query.Where(m => m.MovementDate >= DateOnly.FromDateTime(from.Value));
+        if (to.HasValue)
+            query = query.Where(m => m.MovementDate <= DateOnly.FromDateTime(to.Value));
 
-        var items = new List<OperationDocumentItem>();
-        foreach (var item in request.Lines)
+        if (documentType != null)
         {
-            var productId = await ResolveProductIdAsync(companyId, item.ProductCen);
-            items.Add(new OperationDocumentItem
+            var dbType = documentType.ToUpperInvariant() switch
             {
-                ProductId = productId,
-                Quantity = item.Quantity,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
-            });
+                "ENTRY" or "IN" or "ENTRADA" => "Entrada",
+                "EXIT" or "OUT" or "SALIDA" => "Salida",
+                "ADJUSTMENT" or "AJUSTE" => "Ajuste",
+                _ => documentType
+            };
+            query = query.Where(m => m.MovementType.Name.ToLower() == dbType.ToLower());
         }
 
-        var doc = new OperationDocument
+        var movements = await query.OrderByDescending(m => m.Id).ToListAsync();
+
+        return movements.Select(m => new InventoryDocumentContractDto
         {
-            CompanyId = companyId,
-            LocationId = warehouse!.LocationId,
-            WarehouseId = warehouseId,
-            DocumentNumber = $"DOC-{DateTime.UtcNow.Ticks}",
-            OperationType = request.DocumentType,
-            Status = "DRAFT",
-            Reference = request.ExternalReference,
-            Notes = request.Reason,
-            CreatedAt = DateTime.UtcNow,
-            UpdatedAt = DateTime.UtcNow,
-            Items = items
-        };
-
-        await _uow.OperationDocuments.AddAsync(doc);
-        await _uow.SaveAsync();
-
-        return ToContractDto(doc);
+            DocumentCen = CenParser.Format(m.Cen),
+            DocumentType = m.MovementType?.Name.ToUpperInvariant() switch
+            {
+                "ENTRADA" => "ENTRY",
+                "SALIDA" => "EXIT",
+                "AJUSTE" => "ADJUSTMENT",
+                _ => m.MovementType?.Name ?? "ADJUSTMENT"
+            },
+            Status = "CONFIRMED",
+            Title = m.Title,
+            CreatedAt = m.MovementDate.ToDateTime(TimeOnly.MinValue),
+            TotalItems = m.Transactions.Count,
+            GeneratedMovementCens = m.Transactions
+                .Where(t => !t.IsDeleted)
+                .Select(t => CenParser.Format(t.Cen))
+                .ToList()
+        }).ToList();
     }
 
-    // ── INTERNAL HELPER ──────────────────────────
+    public async Task<InventoryDocumentContractDto> CreateDocumentAsync(
+        string companyCen, CreateInventoryDocumentContractRequest request)
+    {
+        var companyId = await InventarioCenResolver.ResolveCompanyIdAsync(_uow, companyCen);
+        var warehouseId = await InventarioCenResolver.ResolveWarehouseIdAsync(_uow, companyId, request.WarehouseCen);
+
+        var movType = request.DocumentType.ToUpperInvariant() switch
+        {
+            "EXIT" or "OUT" or "CONSUME" => 2,
+            _ => 1
+        };
+
+        var movHeader = new InventoryMovement
+        {
+            Cen = Guid.NewGuid(),
+            CompanyId = companyId,
+            Title = request.DocumentType,
+            ExternalReference = request.ExternalReference,
+            MovementDate = DateOnly.FromDateTime(DateTime.UtcNow),
+            MovementStatusId = 1,
+            MovementTypeId = movType,
+            IsDeleted = false
+        };
+        await _ctx.InventoryMovements.AddAsync(movHeader);
+        await _ctx.SaveChangesAsync();
+
+        var movementCens = new List<string>();
+        foreach (var line in request.Lines)
+        {
+            var productId = await InventarioCenResolver.ResolveProductIdAsync(_uow, companyId, line.ProductCen);
+
+            var stock = await _ctx.ProductsWarehouses
+                .FirstOrDefaultAsync(pw => pw.WarehouseId == warehouseId && pw.ProductId == productId);
+
+            bool isNew = stock == null;
+            if (isNew) stock = new ProductsWarehouse { WarehouseId = warehouseId, ProductId = productId, Quantity = 0 };
+
+            if (movType == 1) stock!.Quantity += (int)line.Quantity;
+            else stock!.Quantity -= (int)line.Quantity;
+
+            if (stock.Quantity < 0) throw new InventoryException($"Stock insuficiente para: {line.ProductCen}");
+            stock.LastMovement = DateTime.UtcNow;
+
+            if (isNew) await _ctx.ProductsWarehouses.AddAsync(stock);
+            else _ctx.ProductsWarehouses.Update(stock);
+
+            var tx = new Transaction
+            {
+                Cen = Guid.NewGuid(),
+                ProductId = productId,
+                WarehouseId = warehouseId,
+                Quantity = (int)line.Quantity,
+                Reason = request.Reason,
+                TransactionDate = DateOnly.FromDateTime(DateTime.UtcNow),
+                TransactionTypeId = movType,
+                InventoryMovementId = movHeader.Id,
+                IsDeleted = false
+            };
+            await _ctx.Transactions.AddAsync(tx);
+            movementCens.Add(CenParser.Format(tx.Cen));
+        }
+
+        await _ctx.SaveChangesAsync();
+
+        return new InventoryDocumentContractDto
+        {
+            DocumentCen = CenParser.Format(movHeader.Cen),
+            DocumentType = request.DocumentType,
+            Status = "CONFIRMED",
+            Title = request.DocumentType,
+            CreatedAt = movHeader.MovementDate.ToDateTime(TimeOnly.MinValue),
+            TotalItems = request.Lines.Count,
+            GeneratedMovementCens = movementCens
+        };
+    }
+
     public async Task AdjustStockInternalAsync(int companyId, AdjustStockRequest request)
     {
         var warehouse = await _uow.Warehouses.GetByIdAsync(request.WarehouseId);
         if (warehouse == null || warehouse.CompanyId != companyId)
             throw new InventoryException("Almacén inválido");
 
-        var stock = await _uow.Stocks.GetAsync(companyId, request.WarehouseId, request.ProductId);
-        bool isNew = false;
+        var product = await _ctx.Products.FirstOrDefaultAsync(p => p.Id == request.ProductId);
+        if (product == null) throw new InventoryException($"Producto no encontrado: {request.ProductId}");
+        if (request.MovementType == "OUT" && !product.IsActive)
+            throw new InventoryException($"Producto inactivo: {CenParser.Format(product.Cen)} - no se permiten salidas");
 
-        if (stock == null)
+        var stock = await _ctx.ProductsWarehouses
+            .FirstOrDefaultAsync(pw => pw.WarehouseId == request.WarehouseId && pw.ProductId == request.ProductId);
+
+        bool isNew = stock == null;
+        if (isNew)
         {
-            stock = new Stock
+            stock = new ProductsWarehouse
             {
-                CompanyId = companyId,
-                LocationId = warehouse.LocationId,
                 WarehouseId = request.WarehouseId,
                 ProductId = request.ProductId,
-                Quantity = 0,
-                MinQuantity = 0,
-                CreatedAt = DateTime.UtcNow,
-                UpdatedAt = DateTime.UtcNow
+                Quantity = 0
             };
-            isNew = true;
         }
 
-        decimal balanceBefore = stock.Quantity;
-        decimal balanceAfter = balanceBefore;
+        int balanceBefore = stock!.Quantity;
+        int balanceAfter = balanceBefore;
 
-        if (request.MovementType == "IN") balanceAfter += request.Quantity;
-        else if (request.MovementType == "OUT") balanceAfter -= request.Quantity;
-        else if (request.MovementType == "ADJUSTMENT") balanceAfter += request.Quantity;
+        if (request.MovementType == "IN") balanceAfter += (int)request.Quantity;
+        else if (request.MovementType == "OUT") balanceAfter -= (int)request.Quantity;
+        else balanceAfter += (int)request.Quantity; // ADJUSTMENT
 
         if (balanceAfter < 0) throw new InventoryException("El stock no puede quedar en negativo.");
 
         stock.Quantity = balanceAfter;
-        stock.UpdatedAt = request.Date ?? DateTime.UtcNow;
+        stock.LastMovement = DateTime.UtcNow;
 
-        if (isNew) await _uow.Stocks.CreateAsync(stock);
-        else await _uow.Stocks.UpdateAsync(stock);
+        if (isNew) await _ctx.ProductsWarehouses.AddAsync(stock);
+        else _ctx.ProductsWarehouses.Update(stock);
 
-        var movement = new Movement
+        var movType = request.MovementType == "OUT" ? 2 : 1;
+        var movHeader = new InventoryMovement
         {
+            Cen = Guid.NewGuid(),
             CompanyId = companyId,
-            LocationId = warehouse.LocationId,
-            WarehouseId = request.WarehouseId,
+            Title = request.Reference ?? request.MovementType,
+            ExternalReference = request.Reference,
+            MovementDate = DateOnly.FromDateTime(request.Date?.Date ?? DateTime.UtcNow.Date),
+            MovementStatusId = 1,
+            MovementTypeId = movType,
+            IsDeleted = false
+        };
+        await _ctx.InventoryMovements.AddAsync(movHeader);
+        await _ctx.SaveChangesAsync();
+
+        var transaction = new Transaction
+        {
+            Cen = Guid.NewGuid(),
             ProductId = request.ProductId,
-            MovementTypeId = request.MovementType == "IN" ? 1 : 2,
-            Quantity = request.Quantity,
-            BalanceBefore = balanceBefore,
-            BalanceAfter = balanceAfter,
-            Reference = request.Reference,
-            Notes = request.Notes,
-            CreatedAt = request.Date ?? DateTime.UtcNow
+            WarehouseId = request.WarehouseId,
+            Quantity = (int)request.Quantity,
+            Reason = request.Notes ?? request.Reference,
+            TransactionDate = DateOnly.FromDateTime(request.Date?.Date ?? DateTime.UtcNow.Date),
+            TransactionTypeId = movType,
+            InventoryMovementId = movHeader.Id,
+            IsDeleted = false
         };
 
-        await _uow.Movements.AddAsync(movement);
-        await _uow.SaveAsync();
+        await _ctx.Transactions.AddAsync(transaction);
+        await _ctx.SaveChangesAsync();
     }
-
-    // ── Mapper ────────────────────────────────────
-    private static InventoryDocumentContractDto ToContractDto(OperationDocument d) => new()
-    {
-        DocumentCen = d.DocumentNumber,
-        DocumentType = d.OperationType,
-        Status = d.Status,
-        Title = d.OperationType,
-        CreatedAt = d.CreatedAt,
-        TotalItems = d.Items?.Count ?? 0,
-        GeneratedMovementCens = new List<string>()
-    };
 }
