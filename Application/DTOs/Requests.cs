@@ -2,79 +2,65 @@ using System.ComponentModel.DataAnnotations;
 
 namespace Inventario.API.Application.DTOs;
 
-// ──────────────────────────────────────────
-// PRODUCTS
-// ──────────────────────────────────────────
 public class CreateProductContractRequest
 {
-    [Required] public string Name { get; set; } = string.Empty;
     public string? Sku { get; set; }
+    [Required] public string Name { get; set; } = string.Empty;
     public string? Description { get; set; }
     public string? CategoryCen { get; set; }
     public string? UnitCen { get; set; }
-    public decimal Price { get; set; } = 0;
-    public decimal Cost { get; set; } = 0;
-    public bool TrackStock { get; set; } = true;
+    public decimal SalePrice { get; set; } = 0;
+    public decimal CostPrice { get; set; } = 0;
+    public decimal ReorderLevel { get; set; } = 0;
     public string? StationCode { get; set; }
 }
 
 public class UpdateProductContractRequest
 {
+    public string? Sku { get; set; }
     public string? Name { get; set; }
     public string? Description { get; set; }
     public string? CategoryCen { get; set; }
     public string? UnitCen { get; set; }
-    public decimal? Price { get; set; }
-    public decimal? Cost { get; set; }
+    public decimal? SalePrice { get; set; }
+    public decimal? CostPrice { get; set; }
+    public decimal? ReorderLevel { get; set; }
     public string? StationCode { get; set; }
 }
 
 public class UpdateProductStatusContractRequest
 {
-    /// <summary>active | inactive | out_of_stock</summary>
     [Required] public string Status { get; set; } = string.Empty;
+    public string? Reason { get; set; }
 }
 
-// ──────────────────────────────────────────
-// CATEGORIES
-// ──────────────────────────────────────────
+public class ProductLookupContractRequest
+{
+    [Required, MinLength(1)] public List<string> ProductCens { get; set; } = new();
+}
+
 public class CreateCategoryContractRequest
 {
     [Required] public string Name { get; set; } = string.Empty;
     public string? Code { get; set; }
     public string? Description { get; set; }
 }
-
-// ──────────────────────────────────────────
-// UNITS
-// ──────────────────────────────────────────
 public class CreateUnitContractRequest
 {
-    [Required] public string Code { get; set; } = string.Empty;
     [Required] public string Name { get; set; } = string.Empty;
     public string? Abbreviation { get; set; }
 }
-
-// ──────────────────────────────────────────
-// WAREHOUSES
-// ──────────────────────────────────────────
 public class CreateWarehouseContractRequest
 {
     [Required] public string Name { get; set; } = string.Empty;
     public string? Code { get; set; }
     public string? Description { get; set; }
-    /// <summary>CEN de la location a la que pertenece el almacén</summary>
     public string? LocationCen { get; set; }
 }
-
-// ──────────────────────────────────────────
-// STOCK
-// ──────────────────────────────────────────
 public class StockAdjustmentContractRequest
 {
     [Required] public string ProductCen { get; set; } = string.Empty;
     [Required] public string WarehouseCen { get; set; } = string.Empty;
-    /// <summary>IN | OUT | ADJUSTMENT</summary>
     [Required] public string MovementType { get; set; } = string.Empty;
     [Required, Range(0.001, double.MaxValue)] public decimal Quantity { get; set; }
     public string? Reason { get; set; }
@@ -97,19 +83,32 @@ public class InventoryAdjustmentLineContractRequest
 
 public class ValidateStockContractRequest
 {
+    public string? WarehouseCen { get; set; }
+    public string? Source { get; set; }
+    public string? ReferenceCen { get; set; }
     [Required, MinLength(1)] public List<StockItemRequest> Items { get; set; } = new();
 }
 
 public class ConsumeStockContractRequest
 {
+    public string? WarehouseCen { get; set; }
+    public string? Source { get; set; }
+    public string? ReferenceCen { get; set; }
+    public string? Reason { get; set; }
     [Required, MinLength(1)] public List<StockItemRequest> Items { get; set; } = new();
-    public string? Reference { get; set; }
+
+    public string? Reference => ReferenceCen;
 }
 
 public class IncreaseStockContractRequest
 {
+    [Required] public string WarehouseCen { get; set; } = string.Empty;
+    public string? Source { get; set; }
+    public string? ReferenceCen { get; set; }
+    public string? Reason { get; set; }
     [Required, MinLength(1)] public List<StockItemWithWarehouseRequest> Items { get; set; } = new();
-    public string? Reference { get; set; }
+
+    public string? Reference => ReferenceCen;
 }
 
 public class StockItemRequest
@@ -126,34 +125,13 @@ public class StockItemWithWarehouseRequest
     [Required, Range(0.001, double.MaxValue)] public decimal Quantity { get; set; }
 }
 
-// ──────────────────────────────────────────
-// DOCUMENTS
-// ──────────────────────────────────────────
 public class CreateInventoryDocumentContractRequest
 {
-    /// <summary>ENTRY | EXIT | ADJUSTMENT</summary>
     [Required] public string DocumentType { get; set; } = string.Empty;
     [Required] public string WarehouseCen { get; set; } = string.Empty;
     public string? Reason { get; set; }
     public string? ExternalReference { get; set; }
-
-    [Required, MinLength(1)]
-    public List<InventoryDocumentLineContractRequest> Lines { get; set; } = new();
-
-    public List<DocumentItemContractRequest> Items
-    {
-        get => Lines.Select(l => new DocumentItemContractRequest
-        {
-            ProductCen = l.ProductCen,
-            Quantity = l.Quantity,
-            Notes = null
-        }).ToList();
-        set => Lines = value.Select(i => new InventoryDocumentLineContractRequest
-        {
-            ProductCen = i.ProductCen,
-            Quantity = i.Quantity
-        }).ToList();
-    }
+    [Required, MinLength(1)] public List<InventoryDocumentLineContractRequest> Lines { get; set; } = new();
 }
 
 public class InventoryDocumentLineContractRequest
@@ -163,17 +141,6 @@ public class InventoryDocumentLineContractRequest
     public decimal? UnitCost { get; set; }
 }
 
-public class DocumentItemContractRequest
-{
-    [Required] public string ProductCen { get; set; } = string.Empty;
-    [Required, Range(0.001, double.MaxValue)] public decimal Quantity { get; set; }
-    public string? Notes { get; set; }
-}
-
-// ──────────────────────────────────────────
-// LEGACY — kept for backward-compat internal use
-// ──────────────────────────────────────────
-/// <summary>Used internally by InventoryService. Not exposed in contract v1.</summary>
 public class AdjustStockRequest
 {
     public int ProductId { get; set; }
@@ -185,7 +152,6 @@ public class AdjustStockRequest
     public DateTime? Date { get; set; } = DateTime.UtcNow;
 }
 
-/// <summary>Used internally by InventoryService.ConfirmDocument</summary>
 public class CreateOperationDocumentRequest
 {
     public int LocationId { get; set; }
@@ -201,5 +167,12 @@ public class OperationItemRequest
 {
     public int ProductId { get; set; }
     public decimal Quantity { get; set; }
+    public string? Notes { get; set; }
+}
+
+public class DocumentItemContractRequest
+{
+    [Required] public string ProductCen { get; set; } = string.Empty;
+    [Required, Range(0.001, double.MaxValue)] public decimal Quantity { get; set; }
     public string? Notes { get; set; }
 }
