@@ -1,24 +1,27 @@
 using Inventario.API.Application.Interfaces;
 using Inventario.API.Application.Services;
+using Inventario.API.Infrastructure.Middleware;
 using Inventario.API.Infrastructure.Persistence;
 using Inventario.API.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
 
-var builder = WebApplication.CreateBuilder(args);
+// Fix Npgsql UTC DateTime issue
+AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
 
+var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers();
 
 builder.Services.AddOpenApi();
 
-builder.Services.AddDbContext<InventoryDbContext>(options =>
+builder.Services.AddDbContext<InventarioDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
 
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
 
 builder.Services.AddScoped<ICompanyService, CompanyService>();
-builder.Services.AddScoped<ILocationService, LocationService>();
+builder.Services.AddScoped<ILocationService, LocationService>(); // Returns empty lists - Location entity replaced by Warehouse
 builder.Services.AddScoped<ICatalogService, CatalogService>();
 builder.Services.AddScoped<IInventoryService, InventoryService>();
 builder.Services.AddCors(options =>
@@ -46,8 +49,8 @@ if (app.Environment.IsDevelopment())
     });
 }
 
-
 app.UseHttpsRedirection();
+app.UseSimpleIdempotency();
 app.UseCors("AllowFrontend");
 app.UseAuthorization();
 
