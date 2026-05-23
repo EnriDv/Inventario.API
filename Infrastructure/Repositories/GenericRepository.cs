@@ -7,10 +7,10 @@ namespace Inventario.API.Infrastructure.Repositories;
 
 public class GenericRepository<T> : IGenericRepository<T> where T : class
 {
-    protected readonly InventoryDbContext _context;
+    protected readonly InventarioDbContext _context;
     protected readonly DbSet<T> _dbSet;
 
-    public GenericRepository(InventoryDbContext context)
+    public GenericRepository(InventarioDbContext context)
     {
         _context = context;
         _dbSet = context.Set<T>();
