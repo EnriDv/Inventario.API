@@ -36,7 +36,6 @@ public class CatalogController : ControllerBase
     public async Task<IActionResult> UpdateCategory(string companyCen, string categoryCen, [FromBody] CreateCategoryContractRequest request)
         => Ok(await _catalog.UpdateCategoryAsync(companyCen, categoryCen, request));
 
-    // ── UNITS ─────────────────────────────────────
     [HttpGet("units")]
     public async Task<IActionResult> GetUnits(string companyCen)
         => Ok(await _catalog.GetUnitsAsync(companyCen));
