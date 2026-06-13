@@ -4,7 +4,7 @@ using Inventario.API.Domain.Entities;
 using Inventario.API.Domain.Exceptions;
 using Inventario.API.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
-using Shared.Core.Cen;
+using Inventario.API.Application.Common;
 using System.Threading.Channels;
 
 namespace Inventario.API.Application.Services;

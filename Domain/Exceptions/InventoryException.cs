@@ -25,3 +25,10 @@ public class InventoryConflictException : InventoryException
     {
     }
 }
+
+public class InventoryValidationException : InventoryException
+{
+    public InventoryValidationException(string message) : base(message, "VALIDATION_ERROR")
+    {
+    }
+}

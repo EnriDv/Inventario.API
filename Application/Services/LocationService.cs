@@ -1,6 +1,6 @@
 using Inventario.API.Application.DTOs;
 using Inventario.API.Application.Interfaces;
-using Shared.Core.Cen;
+using Inventario.API.Application.Common;
 
 namespace Inventario.API.Application.Services;
 
