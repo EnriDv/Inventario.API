@@ -5,6 +5,7 @@ using Inventario.API.Domain.Exceptions;
 using Inventario.API.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Shared.Core.Cen;
+using System.Threading.Channels;
 
 namespace Inventario.API.Application.Services;
 
@@ -12,11 +13,13 @@ public class InventoryService : IInventoryService
 {
     private readonly IUnitOfWork _uow;
     private readonly InventarioDbContext _ctx;
+    private readonly Channel<RestockEvent> _restockChannel;
 
-    public InventoryService(IUnitOfWork uow, InventarioDbContext ctx)
+    public InventoryService(IUnitOfWork uow, InventarioDbContext ctx, Channel<RestockEvent> restockChannel)
     {
         _uow = uow;
         _ctx = ctx;
+        _restockChannel = restockChannel;
     }
 
     public async Task<InventoryDashboardContractDto> GetDashboardAsync(string companyCen)
@@ -153,7 +156,7 @@ public class InventoryService : IInventoryService
                 var available = stocks.Sum(s => s.Quantity);
 
                 if (available < item.Quantity)
-                    throw new InventoryException($"Stock insuficiente para producto: {item.ProductCen}");
+                    throw new InventoryConflictException($"Stock insuficiente para producto: {item.ProductCen}");
 
                 var remaining = item.Quantity;
                 var candidates = stocks
@@ -192,7 +195,7 @@ public class InventoryService : IInventoryService
                 }
 
                 if (remaining > 0)
-                    throw new InventoryException($"Stock insuficiente para producto: {item.ProductCen}");
+                    throw new InventoryConflictException($"Stock insuficiente para producto: {item.ProductCen}");
             }
 
             await transaction.CommitAsync();
@@ -231,6 +234,13 @@ public class InventoryService : IInventoryService
                 Reference = request.ReferenceCen ?? request.Reason,
                 Notes = request.Reason
             });
+
+            var product = await _ctx.Products
+                .Include(p => p.CoreProduct)
+                .FirstOrDefaultAsync(p => p.Id == productId);
+            var productName = product?.CoreProduct?.Name ?? product?.Sku ?? item.ProductCen;
+
+            await _restockChannel.Writer.WriteAsync(new RestockEvent(companyCen, productName, item.Quantity));
         }
     }
 
@@ -443,7 +453,7 @@ public class InventoryService : IInventoryService
             if (movType == 1) stock!.Quantity += (int)line.Quantity;
             else stock!.Quantity -= (int)line.Quantity;
 
-            if (stock.Quantity < 0) throw new InventoryException($"Stock insuficiente para: {line.ProductCen}");
+            if (stock.Quantity < 0) throw new InventoryConflictException($"Stock insuficiente para: {line.ProductCen}");
             stock.LastMovement = DateTime.UtcNow;
 
             if (isNew) await _ctx.ProductsWarehouses.AddAsync(stock);
@@ -485,10 +495,12 @@ public class InventoryService : IInventoryService
         if (warehouse == null || warehouse.CompanyId != companyId)
             throw new InventoryException("Almacén inválido");
 
-        var product = await _ctx.Products.FirstOrDefaultAsync(p => p.Id == request.ProductId);
-        if (product == null) throw new InventoryException($"Producto no encontrado: {request.ProductId}");
+        var product = await _ctx.Products
+            .Include(p => p.CoreProduct)
+            .FirstOrDefaultAsync(p => p.Id == request.ProductId);
+        if (product == null) throw new InventoryNotFoundException($"Producto no encontrado: {request.ProductId}");
         if (request.MovementType == "OUT" && !product.IsActive)
-            throw new InventoryException($"Producto inactivo: {CenParser.Format(product.Cen)} - no se permiten salidas");
+            throw new InventoryConflictException($"Producto inactivo: {CenParser.Format(product.Cen)} - no se permiten salidas");
 
         var stock = await _ctx.ProductsWarehouses
             .FirstOrDefaultAsync(pw => pw.WarehouseId == request.WarehouseId && pw.ProductId == request.ProductId);
@@ -511,7 +523,7 @@ public class InventoryService : IInventoryService
         else if (request.MovementType == "OUT") balanceAfter -= (int)request.Quantity;
         else balanceAfter += (int)request.Quantity; // ADJUSTMENT
 
-        if (balanceAfter < 0) throw new InventoryException("El stock no puede quedar en negativo.");
+        if (balanceAfter < 0) throw new InventoryConflictException("El stock no puede quedar en negativo.");
 
         stock.Quantity = balanceAfter;
         stock.LastMovement = DateTime.UtcNow;

@@ -12,7 +12,7 @@ public static class InventarioCenResolver
         var cen = CenParser.ParseRequired(companyCen, "empresa");
         var company = (await uow.Companies.GetAllAsync(c => c.Cen == cen)).FirstOrDefault();
         if (company == null || company.IsDeleted)
-            throw new InventoryException($"Empresa no encontrada: {companyCen}");
+            throw new InventoryNotFoundException($"Empresa no encontrada: {companyCen}");
         return company;
     }
 
@@ -24,7 +24,7 @@ public static class InventarioCenResolver
         var cen = CenParser.ParseRequired(productCen, "producto");
         var product = (await uow.Products.GetAllAsync(p => p.CompanyId == companyId && p.Cen == cen))
             .FirstOrDefault();
-        return product?.Id ?? throw new InventoryException($"Producto no encontrado: {productCen}");
+        return product?.Id ?? throw new InventoryNotFoundException($"Producto no encontrado: {productCen}");
     }
 
     public static async Task<int> ResolveWarehouseIdAsync(IUnitOfWork uow, int companyId, string warehouseCen)
@@ -32,7 +32,7 @@ public static class InventarioCenResolver
         var cen = CenParser.ParseRequired(warehouseCen, "bodega");
         var warehouse = (await uow.Warehouses.GetAllAsync(w => w.CompanyId == companyId && w.Cen == cen))
             .FirstOrDefault();
-        return warehouse?.Id ?? throw new InventoryException($"Almacén no encontrado: {warehouseCen}");
+        return warehouse?.Id ?? throw new InventoryNotFoundException($"Almacén no encontrado: {warehouseCen}");
     }
 
     public static async Task<int> ResolveMainWarehouseIdAsync(IUnitOfWork uow, int companyId)
@@ -54,14 +54,14 @@ public static class InventarioCenResolver
         var cen = CenParser.ParseRequired(categoryCen, "categoría");
         var category = (await uow.Categories.GetAllAsync(c => c.CompanyId == companyId && c.Cen == cen))
             .FirstOrDefault();
-        return category?.Id ?? throw new InventoryException($"Categoría no encontrada: {categoryCen}");
+        return category?.Id ?? throw new InventoryNotFoundException($"Categoría no encontrada: {categoryCen}");
     }
 
     public static async Task<int> ResolveUnitIdAsync(IUnitOfWork uow, string unitCen)
     {
         var cen = CenParser.ParseRequired(unitCen, "unidad");
         var unit = (await uow.Units.GetAllAsync(u => u.Cen == cen)).FirstOrDefault();
-        return unit?.Id ?? throw new InventoryException($"Unidad no encontrada: {unitCen}");
+        return unit?.Id ?? throw new InventoryNotFoundException($"Unidad no encontrada: {unitCen}");
     }
 
     public static Task<int> ResolveLocationIdAsync(IUnitOfWork uow, int companyId, string locationCen)

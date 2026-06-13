@@ -5,6 +5,8 @@ using Inventario.API.Infrastructure.Persistence;
 using Inventario.API.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Scalar.AspNetCore;
+using System.Threading.Channels;
+using Inventario.API.Application.DTOs;
 
 // Fix Npgsql UTC DateTime issue
 AppContext.SetSwitch("Npgsql.EnableLegacyTimestampBehavior", true);
@@ -17,6 +19,10 @@ builder.Services.AddOpenApi();
 
 builder.Services.AddDbContext<InventarioDbContext>(options =>
     options.UseNpgsql(builder.Configuration.GetConnectionString("DefaultConnection")));
+
+builder.Services.AddSingleton(Channel.CreateUnbounded<RestockEvent>());
+builder.Services.AddSingleton<RestockBroadcaster>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<RestockBroadcaster>());
 
 builder.Services.AddScoped<IUnitOfWork, UnitOfWork>();
 
@@ -35,7 +41,7 @@ builder.Services.AddCors(options =>
 });
 
 var app = builder.Build();
-app.UseMiddleware<Shared.Core.Middleware.ErrorHandlingMiddleware>();
+app.UseMiddleware<ErrorHandlingMiddleware>();
 
 if (app.Environment.IsDevelopment())
 {

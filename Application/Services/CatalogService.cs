@@ -177,7 +177,7 @@ public class CatalogService : ICatalogService
             p => p.CompanyId == companyId && !p.IsDeleted && p.Cen == productCenGuid,
             "Category,Unit,CoreProduct");
         var product = products.FirstOrDefault()
-            ?? throw new InventoryException($"Producto no encontrado: {productCen}");
+            ?? throw new InventoryNotFoundException($"Producto no encontrado: {productCen}");
 
         if (request.Name != null) product.CoreProduct.Name = request.Name;
         if (request.Description != null) product.Description = request.Description;
@@ -216,7 +216,7 @@ public class CatalogService : ICatalogService
             p => p.CompanyId == companyId && !p.IsDeleted && p.Cen == productCenGuid,
             "Category,Unit,CoreProduct");
         var product = products.FirstOrDefault()
-            ?? throw new InventoryException($"Producto no encontrado: {productCen}");
+            ?? throw new InventoryNotFoundException($"Producto no encontrado: {productCen}");
 
         product.IsActive = request.Status.ToUpperInvariant() == "ACTIVE";
 
@@ -269,7 +269,7 @@ public class CatalogService : ICatalogService
         var cats = await _uow.Categories.GetAllAsync(c =>
             c.CompanyId == companyId && c.Cen == CenParser.ParseRequired(categoryCen, "categoría"));
         var category = cats.FirstOrDefault()
-            ?? throw new InventoryException($"Categoría no encontrada: {categoryCen}");
+            ?? throw new InventoryNotFoundException($"Categoría no encontrada: {categoryCen}");
 
         category.Name = request.Name;
         if (request.Description != null) category.Description = request.Description;
@@ -327,7 +327,7 @@ public class CatalogService : ICatalogService
         var companyId = await InventarioCenResolver.ResolveCompanyIdAsync(_uow, companyCen);
         var units = await _uow.Units.GetAllAsync(u => u.CompanyId == companyId && u.Cen == CenParser.ParseRequired(unitCen, "unidad"));
         var unit = units.FirstOrDefault()
-            ?? throw new InventoryException($"Unidad no encontrada: {unitCen}");
+            ?? throw new InventoryNotFoundException($"Unidad no encontrada: {unitCen}");
 
         unit.Name = request.Name;
         if (request.Abbreviation != null) unit.Abbreviation = request.Abbreviation;
